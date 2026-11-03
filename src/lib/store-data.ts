@@ -88,8 +88,14 @@ export function useProducts() {
         const catMap = new Map((cats || []).map((c) => [c.id, c.name]));
         const supabaseProducts = rows.map((r) => adaptProduct(r, catMap.get(r.category_id as string)));
         
-        // Merge Supabase products with our Paragon demo products so they always show up for the demo
-        return [...supabaseProducts, ...demoProducts];
+        // Merge and deduplicate by slug so there are never key conflicts
+        const combined = [...supabaseProducts, ...demoProducts];
+        const seen = new Set<string>();
+        return combined.filter((p) => {
+          if (seen.has(p.slug)) return false;
+          seen.add(p.slug);
+          return true;
+        });
       } catch (err) {
         return demoProducts;
       }
@@ -102,14 +108,18 @@ export function useProduct(slug: string) {
   return useQuery({
     queryKey: ["public-product", slug],
     queryFn: async () => {
-      const { data } = await supabase.from("products").select("*").eq("slug", slug).eq("is_active", true).maybeSingle();
-      if (!data) return demoProducts.find((p) => p.slug === slug) ?? null;
-      let catName: string | null = null;
-      if (data.category_id) {
-        const { data: c } = await supabase.from("categories").select("name").eq("id", data.category_id).maybeSingle();
-        catName = c?.name ?? null;
+      try {
+        const { data } = await supabase.from("products").select("*").eq("slug", slug).eq("is_active", true).maybeSingle();
+        if (!data) return demoProducts.find((p) => p.slug === slug) ?? null;
+        let catName: string | null = null;
+        if (data.category_id) {
+          const { data: c } = await supabase.from("categories").select("name").eq("id", data.category_id).maybeSingle();
+          catName = c?.name ?? null;
+        }
+        return adaptProduct(data, catName);
+      } catch (err) {
+        return demoProducts.find((p) => p.slug === slug) ?? null;
       }
-      return adaptProduct(data, catName);
     },
     enabled: !!slug,
   });
@@ -121,16 +131,20 @@ export function useCategories() {
   return useQuery({
     queryKey: ["public-categories"],
     queryFn: async (): Promise<CategoryItem[]> => {
-      const [{ data: cats }, { data: prods }] = await Promise.all([
-        supabase.from("categories").select("id,name,slug,image_url,sort_order").eq("is_active", true).order("sort_order"),
-        supabase.from("products").select("category_id").eq("is_active", true),
-      ]);
-      if (!cats || cats.length === 0) return demoCategories.map((c) => ({ ...c, image: null }));
-      const counts = new Map<string, number>();
-      (prods || []).forEach((p) => {
-        if (p.category_id) counts.set(p.category_id, (counts.get(p.category_id) || 0) + 1);
-      });
-      return cats.map((c) => ({ name: c.name, slug: c.slug, image: c.image_url, count: counts.get(c.id) || 0 }));
+      try {
+        const [{ data: cats }, { data: prods }] = await Promise.all([
+          supabase.from("categories").select("id,name,slug,image_url,sort_order").eq("is_active", true).order("sort_order"),
+          supabase.from("products").select("category_id").eq("is_active", true),
+        ]);
+        if (!cats || cats.length === 0) return demoCategories.map((c) => ({ ...c, image: null }));
+        const counts = new Map<string, number>();
+        (prods || []).forEach((p) => {
+          if (p.category_id) counts.set(p.category_id, (counts.get(p.category_id) || 0) + 1);
+        });
+        return cats.map((c) => ({ name: c.name, slug: c.slug, image: c.image_url, count: counts.get(c.id) || 0 }));
+      } catch (err) {
+        return demoCategories.map((c) => ({ ...c, image: null }));
+      }
     },
     staleTime: 30_000,
   });
@@ -140,11 +154,15 @@ export function useApprovedReviews() {
   return useQuery({
     queryKey: ["public-reviews"],
     queryFn: async () => {
-      const { data } = await supabase.from("reviews").select("*").eq("is_approved", true).order("created_at", { ascending: false });
-      if (!data || data.length === 0) {
+      try {
+        const { data } = await supabase.from("reviews").select("*").eq("is_approved", true).order("created_at", { ascending: false });
+        if (!data || data.length === 0) {
+          return demoTestimonials.map((t, i) => ({ id: String(i), customer_name: t.name, role: t.role, comment: t.text, rating: t.rating, title: null }));
+        }
+        return data.map((r) => ({ id: r.id, customer_name: r.customer_name, role: "Verified Customer", comment: r.comment, rating: r.rating, title: r.title }));
+      } catch (err) {
         return demoTestimonials.map((t, i) => ({ id: String(i), customer_name: t.name, role: t.role, comment: t.text, rating: t.rating, title: null }));
       }
-      return data.map((r) => ({ id: r.id, customer_name: r.customer_name, role: "Verified Customer", comment: r.comment, rating: r.rating, title: r.title }));
     },
     staleTime: 30_000,
   });
@@ -176,8 +194,12 @@ export function useSettings() {
   return useQuery({
     queryKey: ["site-settings"],
     queryFn: async (): Promise<SiteSettings | null> => {
-      const { data } = await supabase.from("site_settings").select("*").eq("id", 1).maybeSingle();
-      return (data as any) ?? null;
+      try {
+        const { data } = await supabase.from("site_settings").select("*").eq("id", 1).maybeSingle();
+        return (data as any) ?? null;
+      } catch (err) {
+        return null;
+      }
     },
     staleTime: 60_000,
   });

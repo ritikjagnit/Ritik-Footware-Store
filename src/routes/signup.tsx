@@ -20,18 +20,25 @@ function SignupPage() {
     e.preventDefault();
     if (password.length < 6) return toast.error("Password must be at least 6 characters");
     setLoading(true);
-    const { error } = await supabase.auth.signUp({
-      email,
-      password,
-      options: { emailRedirectTo: `${window.location.origin}/admin` },
-    });
-    setLoading(false);
-    if (error) return toast.error(error.message);
-    toast.success("Account created — signing you in…");
-    // Try immediate sign-in (works if email confirmation is auto-confirmed)
-    const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
-    if (!signInErr) navigate({ to: "/admin" });
-    else toast.info("Please check your email to confirm your account.");
+    try {
+      const { error } = await supabase.auth.signUp({
+        email,
+        password,
+        options: { emailRedirectTo: `${window.location.origin}/admin` },
+      });
+      setLoading(false);
+      if (error) return toast.error(error.message);
+      toast.success("Account created — signing you in…");
+      // Try immediate sign-in (works if email confirmation is auto-confirmed)
+      const { error: signInErr } = await supabase.auth.signInWithPassword({ email, password });
+      if (!signInErr) navigate({ to: "/admin" });
+      else toast.info("Please check your email to confirm your account.");
+    } catch (err: any) {
+      setLoading(false);
+      toast.error(
+        "Supabase connection failed (DNS/Network error). Please verify your VITE_SUPABASE_URL in .env"
+      );
+    }
   }
 
   return (
